@@ -1,0 +1,579 @@
+[gml_api]
+module GMWindow;
+
+// GMWindow: desktop window control beyond GameMaker's built-in window_* functions, on Windows, macOS and Linux:
+// borderless and per-pixel transparent / click-through windows (desktop pets, overlays), always on top, opacity,
+// drag regions and resize borders for borderless windows, window state and focus callbacks, monitors (bounds, work
+// area, scale, refresh rate), taskbar / dock progress and attention, a system tray / menu-bar icon with a menu,
+// global hotkeys, files dropped on the window, keeping the computer awake, title-bar colours / dark mode and cursor
+// confinement.
+//
+// The window: GMWindow finds the game's window by itself (the first time a function needs it).
+// window_ext_set_window_handle(int64(window_handle())) picks it explicitly.
+//
+// Coordinates: window-relative values (rects, drop position) use the same units as window_mouse_get_x/y: pixels on
+// Windows and Linux, points on macOS (multiply by WindowExtMonitor.scale for pixels on a Retina screen). Monitor
+// bounds are desktop coordinates with the origin at the top-left of the primary monitor, y down, on every platform.
+//
+// Errors: functions that do something return a WindowExtError (Ok = 0, failures < 0); getters return a plain value
+// and set window_ext_last_error_code(). Unsupported features return Unsupported (window_ext_is_supported tells
+// in advance).
+//
+// Events (state, tray, hotkeys, dropped files) come back through the callback you pass, on the game's thread, on a
+// later frame, in the order they happened.
+//
+// Off-platform (HTML5, mobile, consoles) every call returns undefined and does nothing.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum WindowExtError : int32
+{
+    Ok = 0,
+    NoWindow = -1,          // the game's window was not found (yet)
+    InvalidArgument = -2,   // a value out of range (unknown enum value, negative size, bad buffer)
+    Unsupported = -3,       // this platform / desktop cannot do it (see window_ext_is_supported)
+    InvalidId = -4,         // no such hotkey / menu item / monitor
+    AlreadyRegistered = -5, // the hotkey is taken (by this game or another program)
+    Failed = -6,            // the OS call failed; window_ext_last_error() has the details
+    NotCreated = -7         // the tray icon does not exist (call window_ext_tray_create first)
+}
+
+// window_ext_is_supported(feature)
+[global, bind = typed_gml]
+enum WindowExtFeature : int32
+{
+    Borderless = 0,
+    TransparentPerPixel = 1,  // window_ext_set_transparent(PerPixel)
+    TransparentColorKey = 2,  // window_ext_set_transparent(ColorKey)
+    ClickThrough = 3,         // window_ext_set_click_through (both modes)
+    Topmost = 4,
+    Opacity = 5,
+    DragRegions = 6,          // window_ext_drag_rect_add / window_ext_set_resize_border
+    BeginDrag = 7,            // window_ext_begin_drag / window_ext_begin_resize
+    StateEvents = 8,
+    Monitors = 9,
+    Progress = 10,            // taskbar / dock progress
+    Attention = 11,
+    Tray = 12,
+    Hotkeys = 13,
+    FileDrop = 14,
+    PreventSleep = 15,
+    DarkMode = 16,
+    TitleBarColor = 17,
+    CursorConfine = 18,
+    TaskbarVisibility = 19,   // window_ext_set_taskbar_visible
+    CornerStyle = 20          // window_ext_set_corner_style (Windows 11)
+}
+
+// window_ext_get_state / WindowExtStateEvent.state
+[global, bind = typed_gml]
+enum WindowExtState : int32
+{
+    Normal = 0,
+    Minimized = 1,
+    Maximized = 2,
+    Fullscreen = 3,
+    Hidden = 4
+}
+
+// window_ext_set_transparent(mode, colour)
+[global, bind = typed_gml]
+enum WindowExtTransparency : int32
+{
+    None = 0,      // opaque (the default)
+    PerPixel = 1,  // the alpha of what the game draws shows the desktop behind (see the README: clear with alpha 0)
+    ColorKey = 2   // one colour becomes fully transparent and lets clicks through (Windows only)
+}
+
+// window_ext_set_click_through(mode)
+[global, bind = typed_gml]
+enum WindowExtClickThrough : int32
+{
+    Off = 0,           // the window takes the mouse (the default)
+    Whole = 1,         // every click goes to what is behind the window
+    OutsideRects = 2   // clicks go through except inside the rects of window_ext_hit_rect_add (desktop pets)
+}
+
+// window_ext_begin_resize(edge)
+[global, bind = typed_gml]
+enum WindowExtEdge : int32
+{
+    Left = 1,
+    Right = 2,
+    Top = 3,
+    Bottom = 4,
+    TopLeft = 5,
+    TopRight = 6,
+    BottomLeft = 7,
+    BottomRight = 8
+}
+
+// window_ext_set_progress(state, value)
+[global, bind = typed_gml]
+enum WindowExtProgress : int32
+{
+    None = 0,          // no progress shown
+    Normal = 1,
+    Paused = 2,        // yellow on Windows
+    Error = 3,         // red on Windows
+    Indeterminate = 4  // a moving bar (Windows); macOS shows a spinner-free empty bar
+}
+
+// window_ext_request_attention(kind)
+[global, bind = typed_gml]
+enum WindowExtAttention : int32
+{
+    Stop = 0,           // stop flashing / bouncing
+    Informational = 1,  // flash / bounce once
+    Critical = 2        // until the window is focused
+}
+
+// window_ext_prevent_sleep(mode)
+[global, bind = typed_gml]
+enum WindowExtSleep : int32
+{
+    Allow = 0,     // the OS may sleep and turn the display off (the default)
+    System = 1,    // keep the computer awake; the display may turn off
+    Display = 2    // keep the computer awake and the display on
+}
+
+// window_ext_set_corner_style(style), Windows 11
+[global, bind = typed_gml]
+enum WindowExtCorners : int32
+{
+    Default = 0,
+    Square = 1,
+    Round = 2,
+    RoundSmall = 3
+}
+
+// Bit flags for hotkeys (add them: WindowExtMod.Ctrl | WindowExtMod.Shift)
+[global, bind = typed_gml]
+enum WindowExtMod : int32
+{
+    None = 0,
+    Shift = 1,
+    Ctrl = 2,
+    Alt = 4,     // Option on macOS
+    Super = 8    // the Windows key / Command on macOS
+}
+
+// WindowExtStateEvent.kind
+[global, bind = typed_gml]
+enum WindowExtStateKind : int32
+{
+    StateChanged = 0,  // minimised / maximised / restored / fullscreen / hidden: see .state and .previous
+    FocusGained = 1,
+    FocusLost = 2,
+    Moved = 3,         // after the move ends (not every pixel of a drag)
+    Resized = 4,       // after the resize ends
+    MonitorChanged = 5 // the window moved to another monitor (or monitors were added / removed / changed)
+}
+
+// WindowExtTrayEvent.kind
+[global, bind = typed_gml]
+enum WindowExtTrayKind : int32
+{
+    Click = 0,        // left click on the icon
+    DoubleClick = 1,  // Windows only
+    RightClick = 2,   // right click when the menu is empty (otherwise the menu opens)
+    MenuItem = 3      // a menu item was chosen: see .item
+}
+
+// window_ext_tray_menu_add(id, text, flags): bit flags
+[global, bind = typed_gml]
+enum WindowExtMenuFlag : int32
+{
+    None = 0,
+    Separator = 1,  // a separator line (id and text are ignored)
+    Checked = 2,
+    Disabled = 4
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// One monitor of window_ext_get_monitors()
+[global]
+class `[[WindowExtMonitor]]` prototype Object
+{
+    // 0-based, in the order of window_ext_get_monitors (pass it to window_ext_move_to_monitor)
+    [field] property index : int32 { get; set; }
+    // A readable name ("DELL U2720Q", "Built-in Retina Display"); may be "" on some systems
+    [field] property name : string { get; set; }
+    [field] property is_primary : bool { get; set; }
+    // Bounds in desktop coordinates (top-left of the primary monitor is 0,0; y down)
+    [field] property x : real { get; set; }
+    [field] property y : real { get; set; }
+    [field] property width : real { get; set; }
+    [field] property height : real { get; set; }
+    // The work area: the bounds without the taskbar / dock / menu bar / panels
+    [field] property work_x : real { get; set; }
+    [field] property work_y : real { get; set; }
+    [field] property work_width : real { get; set; }
+    [field] property work_height : real { get; set; }
+    // Pixels per unit (Windows: DPI / 96; macOS: backing scale factor, 2 on Retina; Linux: Xft.dpi / 96)
+    [field] property scale : real { get; set; }
+    // Dots per inch the OS uses for this monitor (96 * scale)
+    [field] property dpi : real { get; set; }
+    // Refresh rate in Hz (0 when unknown)
+    [field] property refresh_rate : real { get; set; }
+}
+
+// window_ext_get_monitors()
+[global]
+class `[[WindowExtMonitorList]]` prototype Object
+{
+    // WindowExtError
+    [field] property error : int32 { get; set; }
+    [field] property count : int32 { get; set; }
+    [field, type_hint = `WindowExtMonitor[]`]
+    property monitors : gmval { get; set; }
+}
+
+// The only argument of the window_ext_set_on_state callback
+[global]
+class `[[WindowExtStateEvent]]` prototype Object
+{
+    // WindowExtStateKind
+    [field] property kind : int32 { get; set; }
+    // WindowExtState now, and before this event
+    [field] property state : int32 { get; set; }
+    [field] property previous : int32 { get; set; }
+    [field] property focused : bool { get; set; }
+    // The window's outer position and its client (game area) size, same units as window_get_x / window_get_width
+    [field] property x : real { get; set; }
+    [field] property y : real { get; set; }
+    [field] property width : real { get; set; }
+    [field] property height : real { get; set; }
+    // The monitor the window is on (index in window_ext_get_monitors)
+    [field] property monitor : int32 { get; set; }
+}
+
+// The only argument of the window_ext_tray_create callback
+[global]
+class `[[WindowExtTrayEvent]]` prototype Object
+{
+    // WindowExtTrayKind
+    [field] property kind : int32 { get; set; }
+    // The id of the menu item (MenuItem), else -1
+    [field] property item : int32 { get; set; }
+}
+
+// The only argument of a hotkey's callback
+[global]
+class `[[WindowExtHotkeyEvent]]` prototype Object
+{
+    // The id window_ext_hotkey_register returned
+    [field] property id : int32 { get; set; }
+    [field] property key : int32 { get; set; }
+    [field] property modifiers : int32 { get; set; }
+}
+
+// The only argument of the window_ext_drop_enable callback
+[global]
+class `[[WindowExtDropEvent]]` prototype Object
+{
+    // Absolute paths of the dropped files and folders, with forward slashes
+    [field, type_hint = `string[]`]
+    property files : gmval { get; set; }
+    // Where they were dropped, window-relative (same units as window_mouse_get_x / y)
+    [field] property x : real { get; set; }
+    [field] property y : real { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------------------------------------------------
+
+// "GMWindow 1.0.0 (windows)": the platform name tells which backend answered
+[global]
+function window_ext_get_version() : string;
+
+// The WindowExtError of the last call (each call resets it)
+[global]
+function window_ext_last_error_code() : int32;
+
+// The last call's error in words ("" after a success)
+[global]
+function window_ext_last_error() : string;
+
+// true when this platform (and, on Linux, this desktop) can do the feature (WindowExtFeature)
+[global]
+function window_ext_is_supported(feature : int32) : bool;
+
+// Uses this native window instead of the one GMWindow finds by itself: pass int64(window_handle()).
+// 0 goes back to finding it by itself. Returns NoWindow when the handle is not a window of this game.
+[global]
+function window_ext_set_window_handle(handle : real) : int32;
+
+// The native window GMWindow works on (HWND / NSWindow* / X11 Window) as a number, 0 when none was found.
+// Equal to int64(window_handle()) when everything is right.
+[global]
+function window_ext_get_window_handle() : real;
+
+// Undoes everything: restores the window's style and transparency, removes the tray icon, unregisters hotkeys and
+// drop targets, lets the computer sleep, releases the cursor and drops every callback. Also runs by itself at game end.
+[global, finish_fn]
+function window_ext_shutdown() : unit;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Style
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Removes (true) or brings back (false) the title bar and frame. The game area keeps its size and position.
+// Unlike window_set_showborder, a borderless window can still be resized (window_ext_set_resize_border), moved
+// (window_ext_drag_rect_add / window_ext_begin_drag), snapped and minimised from the taskbar.
+[global]
+function window_ext_set_borderless(enable : bool) : int32;
+
+[global]
+function window_ext_get_borderless() : bool;
+
+// Keeps the window above all normal windows (true) or not (false).
+[global]
+function window_ext_set_topmost(enable : bool) : int32;
+
+[global]
+function window_ext_get_topmost() : bool;
+
+// The whole window's opacity, 0 (invisible) to 1 (opaque, the default).
+[global]
+function window_ext_set_opacity(alpha : real) : int32;
+
+[global]
+function window_ext_get_opacity() : real;
+
+// Makes the window's background see-through (WindowExtTransparency). PerPixel: what the game draws with alpha < 1
+// shows the desktop (draw_clear_alpha(c_black, 0) each frame; see the README for blend modes). ColorKey: pixels of
+// exactly `colour` (a GameMaker colour, c_fuchsia...) are invisible and let clicks through. None: opaque again.
+// Borderless is turned on by PerPixel / ColorKey and stays on after None.
+[global]
+function window_ext_set_transparent(mode : int32, colour : int32) : int32;
+
+// WindowExtTransparency
+[global]
+function window_ext_get_transparent() : int32;
+
+// Lets the mouse through the window (WindowExtClickThrough). Whole: everything. OutsideRects: everywhere except
+// the rects of window_ext_hit_rect_add (the pet itself stays clickable, the desktop around it works).
+// The keyboard is not affected.
+[global]
+function window_ext_set_click_through(mode : int32) : int32;
+
+// WindowExtClickThrough
+[global]
+function window_ext_get_click_through() : int32;
+
+// Adds a window-relative rect that takes the mouse in WindowExtClickThrough.OutsideRects mode. Returns its index.
+// Update them every frame if the shape moves (window_ext_hit_rect_clear first): it is cheap.
+[global]
+function window_ext_hit_rect_add(x : real, y : real, width : real, height : real) : int32;
+
+[global]
+function window_ext_hit_rect_clear() : unit;
+
+// Hides the window's taskbar button / Dock icon (false) or shows it (true, the default). For tray apps and pets.
+// macOS: the Dock icon and the menu bar of the whole app.
+[global]
+function window_ext_set_taskbar_visible(visible : bool) : int32;
+
+// Dark title bar (true) or the system's light one (false). Windows 10 1809+, macOS 10.14+, GNOME / GTK desktops.
+[global]
+function window_ext_set_dark_mode(enable : bool) : int32;
+
+// Colours the title bar (a GameMaker colour) and its text; -1 for the system default.
+// Windows 11 (22000+) only for both; macOS: the bar colour only (text_colour ignored).
+[global]
+function window_ext_set_title_bar_color(colour : int32, text_colour : int32) : int32;
+
+// Window corners on Windows 11 (WindowExtCorners). Unsupported elsewhere.
+[global]
+function window_ext_set_corner_style(style : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Moving and resizing borderless windows
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Adds a window-relative rect that drags the window like a title bar (double-click maximises on Windows / macOS).
+// Rects of window_ext_drag_exclude_add punch holes in them (your own buttons). Returns its index.
+[global]
+function window_ext_drag_rect_add(x : real, y : real, width : real, height : real) : int32;
+
+// A rect inside a drag rect that stays a normal game area (buttons on your title bar). Returns its index.
+[global]
+function window_ext_drag_exclude_add(x : real, y : real, width : real, height : real) : int32;
+
+// Removes every drag rect and exclude rect.
+[global]
+function window_ext_drag_rect_clear() : unit;
+
+// A borderless window resizes when dragged within `pixels` of its edge (0 turns it off, the default). Windows and
+// macOS. Has no effect on a window with a frame (it has its own).
+[global]
+function window_ext_set_resize_border(pixels : int32) : int32;
+
+// Starts moving the window with the mouse, as if its title bar were grabbed. Call it while the left button is held
+// (in a mouse_check_button_pressed(mb_left) branch): the OS moves the window until the button is released.
+[global]
+function window_ext_begin_drag() : int32;
+
+// Starts resizing from an edge (WindowExtEdge), like window_ext_begin_drag.
+[global]
+function window_ext_begin_resize(edge : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global]
+function window_ext_minimize() : int32;
+
+[global]
+function window_ext_maximize() : int32;
+
+// Back to Normal from minimised or maximised (and shows a hidden window).
+[global]
+function window_ext_restore() : int32;
+
+// WindowExtState
+[global]
+function window_ext_get_state() : int32;
+
+// Hides (false) or shows (true) the window. A hidden game keeps running (tray apps).
+[global]
+function window_ext_set_visible(visible : bool) : int32;
+
+// Brings the window to the front and gives it the keyboard (the OS may only flash it if another app is active).
+[global]
+function window_ext_focus() : int32;
+
+[global]
+function window_ext_has_focus() : bool;
+
+// Calls callback(WindowExtStateEvent) when the window is minimised / maximised / restored / hidden, gains or loses
+// focus, is moved or resized, or changes monitor. Replaces the previous callback; window_ext_clear_on_state stops.
+[global]
+function window_ext_set_on_state(callback : func) : int32;
+
+[global]
+function window_ext_clear_on_state() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Monitors
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Every monitor, the primary one first.
+[global, bind = typed_gml, type_hint = `WindowExtMonitorList`]
+function window_ext_get_monitors() : gmval;
+
+[global]
+function window_ext_get_monitor_count() : int32;
+
+// The index of the monitor that holds most of the window (-1 if unknown)
+[global]
+function window_ext_get_window_monitor() : int32;
+
+// Moves the window to a monitor (index of window_ext_get_monitors), centred in its work area. A maximised window
+// is maximised again there.
+[global]
+function window_ext_move_to_monitor(index : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Taskbar / Dock
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Shows progress on the taskbar button (Windows) / Dock icon (macOS): state WindowExtProgress, value 0..1.
+[global]
+function window_ext_set_progress(state : int32, value : real) : int32;
+
+// Flashes the taskbar button (Windows), bounces the Dock icon (macOS) or marks the window urgent (Linux)
+// (WindowExtAttention). Usually only shows while the game is not focused.
+[global]
+function window_ext_request_attention(kind : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// System tray / menu-bar icon (Windows notification area, macOS menu bar extra)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Creates the icon with a tooltip, using the game's icon (Windows) / a small circle (macOS) until
+// window_ext_tray_set_icon. callback(WindowExtTrayEvent) for clicks and menu items. One icon per game: a second call
+// only updates the tooltip and the callback.
+[global]
+function window_ext_tray_create(tooltip : string, callback : func) : int32;
+
+[global]
+function window_ext_tray_destroy() : int32;
+
+[global]
+function window_ext_tray_exists() : bool;
+
+[global]
+function window_ext_tray_set_tooltip(tooltip : string) : int32;
+
+// Sets the icon from RGBA pixels (buffer_get_surface of a 16..256 px surface works: GameMaker surfaces are BGRA, so
+// pass bgra = true). macOS shows it as a template image when as_template = true (single colour, follows dark mode).
+[global]
+function window_ext_tray_set_icon([type_hint=buffer] buffer : gmval, width : int32, height : int32, bgra : bool, as_template : bool) : int32;
+
+// Appends a menu item (flags: WindowExtMenuFlag). id >= 0 comes back in WindowExtTrayEvent.item.
+[global]
+function window_ext_tray_menu_add(id : int32, text : string, flags : int32) : int32;
+
+// Changes an existing item's text and flags.
+[global]
+function window_ext_tray_menu_set(id : int32, text : string, flags : int32) : int32;
+
+[global]
+function window_ext_tray_menu_clear() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Global hotkeys (work while the game is not focused)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Registers key (a GameMaker key code: ord("P"), vk_f5...) with modifiers (WindowExtMod flags). callback
+// (WindowExtHotkeyEvent) every time it is pressed. Returns the hotkey's id (> 0) or a WindowExtError
+// (AlreadyRegistered when another program has it). macOS: no permission needed. Linux: X11 only.
+[global]
+function window_ext_hotkey_register(key : int32, modifiers : int32, callback : func) : int32;
+
+[global]
+function window_ext_hotkey_unregister(id : int32) : int32;
+
+[global]
+function window_ext_hotkey_unregister_all() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Files dropped on the window
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Accepts files and folders dragged from Explorer / Finder / the file manager onto the window, and calls
+// callback(WindowExtDropEvent) with their paths. (File dialogs are in GMFileManager.)
+[global]
+function window_ext_drop_enable(callback : func) : int32;
+
+[global]
+function window_ext_drop_disable() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Power and cursor
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Keeps the computer (and the display) awake while the game runs (WindowExtSleep). Allow undoes it.
+[global]
+function window_ext_prevent_sleep(mode : int32) : int32;
+
+// Keeps the mouse cursor inside a window-relative rect (width or height <= 0: the whole game area), also while the
+// window is not focused it is released and caught again on focus. Release with window_ext_cursor_release.
+[global]
+function window_ext_cursor_confine(x : real, y : real, width : real, height : real) : int32;
+
+[global]
+function window_ext_cursor_release() : int32;
+
+[global]
+function window_ext_cursor_is_confined() : bool;

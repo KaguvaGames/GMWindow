@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMWindow_API",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMWindow_API",
+  "parent":{"name":"GMWindow","path":"folders/GMWindow.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}
