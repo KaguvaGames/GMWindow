@@ -221,6 +221,11 @@ result back).
 - Linux: preset `linux-clang-x64-release` (`tools/linux/gw_build_linux.sh`). Needs `libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxcb1-dev`; libXss and libdbus-1 are
   loaded at run time if present. Build on Ubuntu 22.04 (the library then needs glibc 2.34, so it runs on 22.04 and later).
 
+## Support
+
+GMWindow is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## Licence
 
 GMWindow: free to use, also in games you sell. Your game's credits must say "Uses GMWindow by Kaguva Games". See [LICENSE](LICENSE).
