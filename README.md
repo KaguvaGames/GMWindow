@@ -25,6 +25,20 @@ frame, in the order they happened. Every function that does something returns a 
 < 0); `window_ext_last_error()` says what went wrong in words. `window_ext_is_supported(WindowExtFeature.X)` tells in
 advance what this platform can do; a call to something it cannot do returns `Unsupported` and changes nothing.
 
+## When to use it
+
+**A good choice for:**
+
+- Desktop pets and overlays: see-through windows, clicks that go through them, and always on top.
+- Tray icons, shortcuts that work while the game is in the background, and files dropped on the window.
+- Borderless windows that the player can still move and resize.
+
+**Better with something else:**
+
+- Only full screen or a window without a border: window_set_fullscreen and window_set_showborder are built in.
+- See-through windows on Linux: GameMaker's window can't do it there, so use Windows or a Mac.
+- Open and save windows for files: GMFileManager has those, and this extension doesn't.
+
 ## Status (2026-12-12)
 
 | Platform | Built | Autotest |
@@ -201,7 +215,7 @@ GNOME whether sleep is held off, and photographs the whole desktop while the dem
   `powershell -ExecutionPolicy Bypass -File C:\gmx\gmwindow\GMWindow\tools\windows\gw_task.ps1` (runs in the
   logged-in desktop session as a scheduled task: builds the DLL with CMake, the game with Igor, runs it with the
   helper, prints the log; `-NoHelper` leaves the helper out).
-- Mac: `bash tools/push_mac.sh`, then `bash ~/Github/GMWindow/tools/mac/gw_run_mac.sh` (builds the universal dylib and
+- Mac: `bash tools/push_mac.sh`, then `bash tools/mac/gw_run_mac.sh` in the copy on the Mac (builds the universal dylib and
   the game, runs it with `-autotest`).
 - Linux, on an X11 desktop: `tools/push_linux.sh` (copies the source to the build machine, builds the library there and
   brings it back), compile the game with Igor, then `tools/linux/gw_run_linux.sh` on the Linux machine.
