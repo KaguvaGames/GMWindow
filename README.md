@@ -237,9 +237,9 @@ result back).
 
 ## Support
 
-GMWindow is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMWindow is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licence
 
-GMWindow: free to use, also in games you sell. Your game's credits must say "Uses GMWindow by Kaguva Games". See [LICENSE](LICENSE).
+GMWindow: free to use, also in games you sell. Your game's credits must say "Uses GMWindow by Kaguva". See [LICENSE](LICENSE).
